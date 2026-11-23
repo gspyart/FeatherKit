@@ -18,6 +18,7 @@ namespace FeatherKit.EditorTools
         private const string StepsPath = "steps.actions";
         private const string EventsPath = "events";
         private const float StripeWidth = 3f;
+        private const string RenameHint = "\nDouble-click or F2 to rename";
 
         private static readonly Dictionary<System.Type, string> KindHintsByNodeType = new Dictionary<System.Type, string>
         {
@@ -27,10 +28,22 @@ namespace FeatherKit.EditorTools
             { typeof(ScenarioGuardNode), "Guard While — runs Body while the conditions hold" }
         };
 
+        // Вид ноды словом над сводкой: граф читают как «когда → делай», а цвет полосы и иконка этого не говорят.
+        private static readonly Dictionary<System.Type, string> KindWordsByNodeType = new Dictionary<System.Type, string>
+        {
+            { typeof(ScenarioWhenNode), "WHEN" },
+            { typeof(ScenarioStepsNode), "DO" },
+            { typeof(ScenarioWaitForNode), "WAIT FOR" },
+            { typeof(ScenarioGuardNode), "GUARD WHILE" }
+        };
+
+        private static readonly Color WarningColor = new Color(0.95f, 0.75f, 0.2f);
+
         private readonly Node nodeView;
         private readonly ScenarioNode node;
         private readonly SerializedProperty nodeProperty;
         private readonly Image icon;
+        private readonly Label kindLabel;
         private readonly Label summaryLabel;
         private IconBadge problemBadge;
 
@@ -54,13 +67,26 @@ namespace FeatherKit.EditorTools
             var titleLabel = header.Q<Label>("title-label");
             titles.Add(titleLabel);
 
+            var summaryRow = new VisualElement();
+            summaryRow.AddToClassList("scenario-node__summary-row");
+
+            kindLabel = new Label(KindWordsByNodeType.TryGetValue(node.GetType(), out var kindWord) ? kindWord : "");
+            kindLabel.AddToClassList("scenario-node__kind");
+            kindLabel.style.display = string.IsNullOrEmpty(kindLabel.text) ? DisplayStyle.None : DisplayStyle.Flex;
+            summaryRow.Add(kindLabel);
+
             summaryLabel = new Label();
             summaryLabel.AddToClassList("scenario-node__summary");
-            titles.Add(summaryLabel);
+            summaryRow.Add(summaryLabel);
+            titles.Add(summaryRow);
 
             header.Insert(0, icon);
             header.Insert(1, titles);
         }
+
+
+        /// <summary>Сводка под заголовком — и для поиска ноды по имени.</summary>
+        public string SummaryText => summaryLabel.text;
 
 
         // ── Подписи ──────────────────────────────────────────────────────
@@ -75,8 +101,9 @@ namespace FeatherKit.EditorTools
             summaryLabel.text = SummaryOf(blocks, singleBlock, hasCustomTitle);
             summaryLabel.style.display = string.IsNullOrEmpty(summaryLabel.text) ? DisplayStyle.None : DisplayStyle.Flex;
 
+            // Иконка When — своя, а не блока: иначе «Power Lever» и шаг «Too Soon» с тем же блоком не отличить.
             var styleType = singleBlock?.GetType() ?? node.GetType();
-            icon.image = ScenarioIcons.IconOf(styleType);
+            icon.image = ScenarioIcons.IconOf(node is ScenarioWhenNode ? node.GetType() : styleType);
 
             var color = ScenarioBlockStyle.ColorOf(styleType);
             nodeView.mainContainer.style.borderLeftColor = color;
@@ -86,7 +113,8 @@ namespace FeatherKit.EditorTools
             var description = ScenarioBlockCatalog.DescriptionOf(styleType);
             nodeView.titleContainer.tooltip = KindHintOf(node)
                                               + (string.IsNullOrEmpty(description) || description == KindHintOf(node) ? "" : $"\n{description}")
-                                              + (string.IsNullOrEmpty(summaryLabel.text) ? "" : $"\n{summaryLabel.text}");
+                                              + (string.IsNullOrEmpty(summaryLabel.text) ? "" : $"\n{summaryLabel.text}")
+                                              + RenameHint;
         }
 
         private string SummaryOf(List<object> blocks, object singleBlock, bool hasCustomTitle)
@@ -169,7 +197,7 @@ namespace FeatherKit.EditorTools
 
         // ── Проблемы ─────────────────────────────────────────────────────
 
-        /// <summary>Значок справа в шапке: ошибка — красный, только предупреждения — серый. Пусто — значка нет.</summary>
+        /// <summary>Значок справа в шапке: ошибка — красный, только предупреждения — жёлтый. Пусто — значка нет.</summary>
         public void ShowProblems(IReadOnlyList<ScenarioGraphProblem> problems)
         {
             problemBadge?.Detach();
@@ -180,10 +208,21 @@ namespace FeatherKit.EditorTools
                 return;
 
             var text = string.Join("\n", problems.Select(problem => problem.Message));
-            problemBadge = problems.Any(problem => problem.IsError) ? IconBadge.CreateError(text) : IconBadge.CreateComment(text);
+            problemBadge = problems.Any(problem => problem.IsError) ? IconBadge.CreateError(text) : CreateWarningBadge(text);
 
             nodeView.Add(problemBadge);
             problemBadge.AttachTo(nodeView.titleContainer, SpriteAlignment.RightCenter);
+        }
+
+        // Своего вида «предупреждение» у GraphView нет: значок-комментарий, перекрашенный в жёлтый.
+        private static IconBadge CreateWarningBadge(string text)
+        {
+            var badge = IconBadge.CreateComment(text);
+            // Картинки значка заданы фоном из стилей GraphView, а не свойством image.
+            foreach (var part in badge.Children())
+                part.style.unityBackgroundImageTintColor = WarningColor;
+
+            return badge;
         }
     }
 }

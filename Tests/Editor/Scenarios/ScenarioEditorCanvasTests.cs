@@ -78,11 +78,11 @@ namespace FeatherKit.Tests.Scenarios
         [Test]
         public void Zoom_SameLimitsForWheelAndFrameAll()
         {
-            Assert.That(graphView.minScale, Is.EqualTo(ScenarioCanvasNavigator.MinScale));
-            Assert.That(graphView.maxScale, Is.EqualTo(ScenarioCanvasNavigator.MaxScale));
+            Assert.That(graphView.minScale, Is.EqualTo(ScenarioCanvasFraming.MinScale));
+            Assert.That(graphView.maxScale, Is.EqualTo(ScenarioCanvasFraming.MaxScale));
 
-            graphView.Navigator.ZoomAround(Vector2.zero, 0.001f);
-            Assert.That(graphView.viewTransform.scale.x, Is.EqualTo(ScenarioCanvasNavigator.MinScale).Within(0.0001f));
+            graphView.Framing.ZoomAround(Vector2.zero, 0.001f);
+            Assert.That(graphView.viewTransform.scale.x, Is.EqualTo(ScenarioCanvasFraming.MinScale).Within(0.0001f));
         }
 
 

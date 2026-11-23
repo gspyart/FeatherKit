@@ -131,7 +131,7 @@ namespace FeatherKit.EditorTools
             if (editingUndoGroup >= 0)
                 Undo.CollapseUndoOperations(editingUndoGroup);
 
-            graphView.RememberShownData();
+            graphView.DataWatch.RememberShownData();
         }
 
         private void HandleDoubleClick(MouseDownEvent mouseEvent)

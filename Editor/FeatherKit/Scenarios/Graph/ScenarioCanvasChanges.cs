@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using FeatherKit.Scenarios;
 using UnityEditor.Experimental.GraphView;
+using UnityEngine;
 
 namespace FeatherKit.EditorTools
 {
@@ -79,20 +80,23 @@ namespace FeatherKit.EditorTools
             return keptNodes;
         }
 
+        // Рамку тащат за шапку: её ноды едут вместе с ней, но в списке сдвинутых их может не быть.
         private void SaveMovedElements(List<GraphElement> movedElements)
         {
-            foreach (var nodeView in movedElements.OfType<ScenarioNodeView>())
-                Editing.MoveNode(nodeView.NodeId, ScenarioGraphView.AreaFromStyle(nodeView).position);
+            var movedNodeViews = movedElements.OfType<ScenarioNodeView>()
+                .Concat(movedElements.OfType<ScenarioGroupView>().SelectMany(groupView => groupView.containedElements).OfType<ScenarioNodeView>());
 
-            foreach (var noteView in movedElements.OfType<ScenarioNoteView>())
-                Editing.SetNoteArea(noteView.NoteId, ScenarioGraphView.AreaFromStyle(noteView));
+            var positionsByNodeId = new Dictionary<int, Vector2>();
 
-            // Рамку тащат за шапку: её ноды едут вместе с ней, но в списке сдвинутых их может не быть.
-            foreach (var nodeView in movedElements.OfType<ScenarioGroupView>().SelectMany(groupView => groupView.containedElements)
-                         .OfType<ScenarioNodeView>().Where(nodeView => !movedElements.Contains(nodeView)))
-                Editing.MoveNode(nodeView.NodeId, ScenarioGraphView.AreaFromStyle(nodeView).position);
+            foreach (var nodeView in movedNodeViews)
+                positionsByNodeId[nodeView.NodeId] = ScenarioGraphView.AreaFromStyle(nodeView).position;
 
-            graphView.RememberShownData();
+            Editing.MoveNodes(positionsByNodeId);
+
+            Editing.SetNoteAreas(movedElements.OfType<ScenarioNoteView>()
+                .ToDictionary(noteView => noteView.NoteId, noteView => ScenarioGraphView.AreaFromStyle(noteView)));
+
+            graphView.DataWatch.RememberShownData();
         }
 
         // Провода — первыми: удалённая нода и так снимет свои, а оставшиеся найдутся по ссылке.

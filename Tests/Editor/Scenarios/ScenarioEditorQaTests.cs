@@ -74,7 +74,7 @@ namespace FeatherKit.Tests.Scenarios
             serializedGraph.FindProperty($"graph.nodes.Array.data[{nodeIndex}].position").vector2Value = new Vector2(1234f, 567f);
             serializedGraph.ApplyModifiedPropertiesWithoutUndo();
 
-            graphView.RebuildIfDataChanged();
+            graphView.DataWatch.RebuildIfDataChanged();
 
             var nodeView = graphView.nodes.OfType<ScenarioNodeView>().Single(view => view.NodeId == node.Id);
             Assert.That(ScenarioGraphView.AreaFromStyle(nodeView).position, Is.EqualTo(new Vector2(1234f, 567f)),
@@ -90,7 +90,7 @@ namespace FeatherKit.Tests.Scenarios
             serializedGraph.FindProperty("graph.variables.Array.data[0].variableName").stringValue = "Renamed Elsewhere";
             serializedGraph.ApplyModifiedPropertiesWithoutUndo();
 
-            graphView.RebuildIfDataChanged();
+            graphView.DataWatch.RebuildIfDataChanged();
 
             var names = graphView.Query<UnityEditor.Experimental.GraphView.BlackboardField>().ToList().Select(field => field.text);
             Assert.That(names, Does.Contain("Renamed Elsewhere"));

@@ -4,6 +4,7 @@ using System.Linq;
 using FeatherKit.Scenarios;
 using UnityEditor;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace FeatherKit.EditorTools
 {
@@ -73,11 +74,25 @@ namespace FeatherKit.EditorTools
         /// <summary>Позиции — целые: дробные хвосты от зума шумят в git при каждом сдвиге.</summary>
         public void MoveNode(int nodeId, Vector2 position)
         {
-            var node = Graph.FindNode(nodeId);
-            var rounded = RoundPosition(position);
+            MoveNodes(new Dictionary<int, Vector2> { [nodeId] = position });
+        }
 
-            if (node != null && node.Position != rounded)
-                Record("Move Scenario Node", () => node.Position = rounded);
+        /// <summary>Сдвиг многих нод одной записью: запись снимает копию всего владельца, по записи на ноду — заметная пауза.</summary>
+        public void MoveNodes(IReadOnlyDictionary<int, Vector2> positionsByNodeId)
+        {
+            var moves = positionsByNodeId
+                .Select(pair => (node: Graph.FindNode(pair.Key), position: RoundPosition(pair.Value)))
+                .Where(move => move.node != null && move.node.Position != move.position)
+                .ToList();
+
+            if (moves.Count == 0)
+                return;
+
+            Record("Move Scenario Node", () =>
+            {
+                foreach (var (node, position) in moves)
+                    node.Position = position;
+            });
         }
 
         public static Vector2 RoundPosition(Vector2 position)
@@ -293,11 +308,25 @@ namespace FeatherKit.EditorTools
         /// <summary>Место и размер — целые, как у нод.</summary>
         public void SetNoteArea(string noteId, Rect area)
         {
-            var note = FindNote(noteId);
-            var rounded = new Rect(RoundPosition(area.position), RoundPosition(area.size));
+            SetNoteAreas(new Dictionary<string, Rect> { [noteId] = area });
+        }
 
-            if (note != null && note.Area != rounded)
-                Record("Move Comment", () => note.Area = rounded);
+        /// <summary>Сдвиг многих заметок одной записью — как у нод.</summary>
+        public void SetNoteAreas(IReadOnlyDictionary<string, Rect> areasByNoteId)
+        {
+            var moves = areasByNoteId
+                .Select(pair => (note: FindNote(pair.Key), area: new Rect(RoundPosition(pair.Value.position), RoundPosition(pair.Value.size))))
+                .Where(move => move.note != null && move.note.Area != move.area)
+                .ToList();
+
+            if (moves.Count == 0)
+                return;
+
+            Record("Move Comment", () =>
+            {
+                foreach (var (note, area) in moves)
+                    note.Area = area;
+            });
         }
 
         public void SetNoteColor(string noteId, Color color)
@@ -342,15 +371,23 @@ namespace FeatherKit.EditorTools
 
         public T Record<T>(string undoName, Func<T> change)
         {
-            Undo.RecordObject(host.Owner, undoName);
+            var result = RecordOn(host.Owner, undoName, change);
+            host.SerializedGraph.Update();
+
+            return result;
+        }
+
+        /// <summary>Рецепт любой правки графа в обход SerializedObject: undo, override экземпляра префаба, «изменено».</summary>
+        public static T RecordOn<T>(Object graphOwner, string undoName, Func<T> change)
+        {
+            Undo.RecordObject(graphOwner, undoName);
 
             var result = change();
 
-            if (PrefabUtility.IsPartOfPrefabInstance(host.Owner))
-                PrefabUtility.RecordPrefabInstancePropertyModifications(host.Owner);
+            if (PrefabUtility.IsPartOfPrefabInstance(graphOwner))
+                PrefabUtility.RecordPrefabInstancePropertyModifications(graphOwner);
 
-            EditorUtility.SetDirty(host.Owner);
-            host.SerializedGraph.Update();
+            EditorUtility.SetDirty(graphOwner);
 
             return result;
         }

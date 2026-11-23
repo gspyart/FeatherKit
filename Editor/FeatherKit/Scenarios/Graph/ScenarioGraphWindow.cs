@@ -140,14 +140,14 @@ namespace FeatherKit.EditorTools
             if (currentOwner != shownOwner)
                 ShowHost(ScenarioGraphHost.For(openedObject));
             else
-                graphView.RebuildIfDataChanged();
+                graphView.DataWatch.RebuildIfDataChanged();
 
             toolbar.Refresh();
         }
 
         private void HandleUndoRedo()
         {
-            graphView?.Rebuild();
+            graphView?.DataWatch.RebuildIfUndoTouchedGraph();
         }
 
 

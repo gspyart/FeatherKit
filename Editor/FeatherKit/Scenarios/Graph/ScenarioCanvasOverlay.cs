@@ -15,7 +15,8 @@ namespace FeatherKit.EditorTools
     internal class ScenarioCanvasOverlay
     {
         private const string EmptyGraphHint = "Right-click or Space — add a node   ·   C — comment";
-        private const string KeysHint = "Space add · C comment · A frame all · F frame selected · Del delete";
+        private static readonly string KeysHint = $"Space add · C comment · {ScenarioCanvasNavigator.ActionKeyName}G group · F2 rename · "
+                                                  + $"{ScenarioCanvasNavigator.ActionKeyName}F find · A frame all · F frame selected · Del delete";
 
         private readonly ScenarioGraphView graphView;
         private readonly Label emptyHint;
@@ -23,6 +24,7 @@ namespace FeatherKit.EditorTools
         private readonly Label countsLabel;
         private readonly Button problemsButton;
         private int lastShownProblemIndex = -1;
+        private int nodeCount;
 
 
         public ScenarioCanvasOverlay(ScenarioGraphView graphView)
@@ -36,7 +38,7 @@ namespace FeatherKit.EditorTools
             var statusBar = new VisualElement();
             statusBar.AddToClassList("scenario-status-bar");
 
-            zoomButton = StatusButton(ZoomToActualSize, "Zoom — click for 100%");
+            zoomButton = StatusButton(graphView.Framing.ZoomToActualSize, $"Zoom — click for 100% ({ScenarioCanvasNavigator.ActionKeyName}0)");
             countsLabel = new Label();
             countsLabel.AddToClassList("scenario-status-bar__item");
             problemsButton = StatusButton(ShowNextProblem, "Nodes and variables with problems — click to go to the next one");
@@ -50,36 +52,42 @@ namespace FeatherKit.EditorTools
             statusBar.Add(keys);
             graphView.Add(statusBar);
 
-            graphView.viewTransformChanged += _ => Refresh();
+            // Движение холста меняет только масштаб: пересчёт нод и проблем на каждый кадр ему не нужен.
+            graphView.viewTransformChanged += _ => RefreshZoom();
             graphView.Rebuilt += Refresh;
-            graphView.SelectedNodeChanged += _ => Refresh();
+            graphView.SelectionChanged += RefreshCounts;
         }
 
 
         public void Refresh()
         {
-            var nodeCount = graphView.nodes.ToList().Count;
+            nodeCount = graphView.nodes.ToList().Count;
             var problemCount = ProblemTargets().Count;
 
             emptyHint.style.display = graphView.Editing != null && nodeCount == 0 && !graphView.graphElements.Any(element => element is ScenarioNoteView)
                 ? DisplayStyle.Flex
                 : DisplayStyle.None;
 
-            zoomButton.text = $"{Mathf.RoundToInt(graphView.viewTransform.scale.x * 100f)}%";
-            countsLabel.text = $"{nodeCount} nodes · {graphView.selection.Count} selected";
+            RefreshZoom();
+            RefreshCounts();
 
             problemsButton.text = $"⚠ {problemCount}";
             problemsButton.style.display = problemCount > 0 ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
+        // Число нод меняется только пересборкой — его берём из Refresh, а не обходим холст на каждое выделение.
+        private void RefreshCounts()
+        {
+            countsLabel.text = $"{nodeCount} nodes · {graphView.selection.Count} selected";
+        }
+
+        private void RefreshZoom()
+        {
+            zoomButton.text = $"{Mathf.RoundToInt(graphView.viewTransform.scale.x * 100f)}%";
+        }
+
 
         // ── Действия ─────────────────────────────────────────────────────
-
-        private void ZoomToActualSize()
-        {
-            var scale = graphView.viewTransform.scale.x;
-            graphView.Navigator.ZoomAround(graphView.layout.center - graphView.layout.position, 1f / scale);
-        }
 
         private void ShowNextProblem()
         {
@@ -104,7 +112,7 @@ namespace FeatherKit.EditorTools
 
             graphView.ClearSelection();
             graphView.AddToSelection(nodeView);
-            graphView.Navigator.FrameSelectedOrAll();
+            graphView.Framing.FrameSelectedOrAll();
         }
 
         // Ноды (id) и переменные (id строкой) с проблемами. Пропавшие ноды — тоже проблема, хоть проверка графа их и не видит.
