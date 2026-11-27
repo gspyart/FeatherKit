@@ -103,8 +103,8 @@ namespace FeatherKit.Scenes
 
             if (busy)
             {
-                Debug.LogWarning($"SceneLoader: «{level.DisplayName}» не выгружен — " +
-                                 "предыдущая операция ещё идёт.");
+                Debug.LogWarning($"SceneLoader: \"{level.DisplayName}\" is not unloaded - " +
+                                 "the previous operation is still running.");
                 return;
             }
 
@@ -112,7 +112,7 @@ namespace FeatherKit.Scenes
             if (operation == null)
                 return;
 
-            Unloading?.Invoke(level);
+            Notify(Unloading, level);
 
             busy = true;
             routine = coroutines.Run(WaitUnload(operation, level, onComplete));
@@ -140,8 +140,8 @@ namespace FeatherKit.Scenes
 
             if (busy)
             {
-                Debug.LogWarning($"SceneLoader: «{level.DisplayName}» не загружен — " +
-                                 "предыдущая операция ещё идёт.");
+                Debug.LogWarning($"SceneLoader: \"{level.DisplayName}\" is not loaded - " +
+                                 "the previous operation is still running.");
                 return false;
             }
 
@@ -160,10 +160,10 @@ namespace FeatherKit.Scenes
             IsLoading = true;
             Progress = 0f;
 
-            LoadStarted?.Invoke(level);
+            Notify(LoadStarted, level);
 
             if (mode == LoadSceneMode.Single && Current != null)
-                Unloading?.Invoke(Current);
+                Notify(Unloading, Current);
 
             if (unloadFirst)
                 yield return UnloadEverything();
@@ -177,7 +177,7 @@ namespace FeatherKit.Scenes
                 // Полоса, застрявшая на 90%, выглядит как зависание, поэтому растягиваем.
                 SetProgress(Mathf.Clamp01(operation.progress / 0.9f));
 
-                if (!operation.allowSceneActivation && canActivate())
+                if (!operation.allowSceneActivation && IsAllowedToActivate(canActivate))
                     operation.allowSceneActivation = true;
 
                 yield return null;
@@ -191,8 +191,23 @@ namespace FeatherKit.Scenes
             IsLoading = false;
             busy = false;
 
-            Loaded?.Invoke(level);
-            onComplete?.Invoke();
+            Notify(Loaded, level);
+            Notify(onComplete);
+        }
+
+        // Сломанный ответ считаем за «да»: иначе готовая сцена ждала бы вечно за закрытым экраном.
+        private static bool IsAllowedToActivate(Func<bool> canActivate)
+        {
+            try
+            {
+                return canActivate();
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+
+                return true;
+            }
         }
 
         // Выгрузка сцены отпускает объекты, но не ассеты: текстуры и меши уходят из памяти
@@ -254,8 +269,8 @@ namespace FeatherKit.Scenes
 
             busy = false;
 
-            Unloaded?.Invoke(level);
-            onComplete?.Invoke();
+            Notify(Unloaded, level);
+            Notify(onComplete);
         }
 
         private void SetProgress(float value)
@@ -264,7 +279,33 @@ namespace FeatherKit.Scenes
                 return;
 
             Progress = value;
-            ProgressChanged?.Invoke(value);
+            Notify(ProgressChanged, value);
+        }
+
+        // Ошибка слушателя не должна обрывать загрузку: загрузчик остался бы «занят» навсегда,
+        // а переход — за закрытым экраном.
+        private static void Notify<T>(Action<T> listeners, T value)
+        {
+            try
+            {
+                listeners?.Invoke(value);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+            }
+        }
+
+        private static void Notify(Action listener)
+        {
+            try
+            {
+                listener?.Invoke();
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+            }
         }
 
         // Сцена не в списке сборки — самая частая причина «ничего не грузится».
@@ -273,14 +314,14 @@ namespace FeatherKit.Scenes
         {
             if (string.IsNullOrEmpty(level.SceneName))
             {
-                Debug.LogError($"{level.name}: не задано имя сцены.", level);
+                Debug.LogError($"{level.name}: scene name is not set.", level);
                 return false;
             }
 
             if (Application.CanStreamedLevelBeLoaded(level.SceneName))
                 return true;
 
-            Debug.LogError($"{level.name}: сцены «{level.SceneName}» нет в Build Settings.", level);
+            Debug.LogError($"{level.name}: scene \"{level.SceneName}\" is not in Build Settings.", level);
 
             return false;
         }

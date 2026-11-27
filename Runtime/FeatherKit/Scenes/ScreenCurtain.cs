@@ -32,7 +32,7 @@ namespace FeatherKit.Scenes
     [FDescription("Чёрная заслонка поверх игры: закрывает экран на смену сцены. Когда закрываться, решает не она.")]
     public class ScreenCurtain : MonoBehaviour
     {
-        [Header("Заслонка")]
+        [Header("Curtain")]
         [Tooltip("За сколько секунд экран затемняется, сек")]
         [Min(0f)]
         [SerializeField] private float closeDuration = 0.25f;
@@ -46,7 +46,7 @@ namespace FeatherKit.Scenes
                  "плавно, а заодно прячется неровный первый кадр")]
         [SerializeField] private bool closedOnStart = true;
 
-        [Header("Экран загрузки")]
+        [Header("Loading Screen")]
         [Tooltip("Что показывать на закрытом экране: спиннер загрузки, подпись. Гаснет " +
                  "вместе с занавесом, чтобы анимация не крутилась впустую весь забег")]
         [SerializeField] private GameObject content;
@@ -69,6 +69,7 @@ namespace FeatherKit.Scenes
 
         private float target;
         private float speed = 1f;
+        private bool wasAskedToMove;
 
 
         /// <summary>Сколько экран загрузки висит как минимум — ждёт этого тот, кто переезжает.</summary>
@@ -93,6 +94,7 @@ namespace FeatherKit.Scenes
         {
             target = value;
             onArrived = onDone;
+            wasAskedToMove = true;
 
             if (duration <= 0f)
             {
@@ -155,7 +157,8 @@ namespace FeatherKit.Scenes
         private void Start()
         {
             // Первую сцену открываем сами: просить об этом некому — переход был не наш.
-            if (closedOnStart)
+            // Но если занавесом уже командуют, не вмешиваемся: своим Open отменили бы чужую заявку.
+            if (closedOnStart && !wasAskedToMove)
                 Open();
         }
 

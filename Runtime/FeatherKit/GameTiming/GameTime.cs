@@ -157,7 +157,22 @@ namespace FeatherKit.GameTiming
             holding = false;
 
             ApplyToUnity(1f);
+
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.playModeStateChanged -= RestoreProjectTimeOnExit;
+            UnityEditor.EditorApplication.playModeStateChanged += RestoreProjectTimeOnExit;
+#endif
         }
+
+#if UNITY_EDITOR
+        // Unity оставляет скорость и шаг физики такими, какими их застал выход из игры.
+        // Без возврата замедленный шаг стал бы настройкой проекта и был бы запомнен как родной.
+        private static void RestoreProjectTimeOnExit(UnityEditor.PlayModeStateChange change)
+        {
+            if (change == UnityEditor.PlayModeStateChange.ExitingPlayMode)
+                ApplyToUnity(1f);
+        }
+#endif
 
 
         /// <summary>Тикается раннером апдейта по реальному времени. Игровому коду звать не надо.</summary>
