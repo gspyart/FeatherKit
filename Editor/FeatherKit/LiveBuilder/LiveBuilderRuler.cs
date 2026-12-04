@@ -1,29 +1,30 @@
+using FeatherKit.LevelDesign;
 using UnityEditor;
 using UnityEngine;
 
 namespace FeatherKit.EditorTools.LiveBuilder
 {
     /// <summary>
-    /// Инструмент «Линейка»: клик — начало, клик — конец. Видно расстояние по горизонтали и по высоте
-    /// и допрыгнет ли игрок (<see cref="LiveBuilderJumpCheck"/>, если проверка включена в настройках проекта): зелёным — легко, жёлтым — на пределе, красным — нет.
-    /// Точки — на поверхностях под мышью, по сетке; в пустоте — на полу этажа. Следующий клик — новое измерение, Esc — убрать.
+    /// Жест инструмента «Линейка»: клик — начало, клик — конец, и там встаёт линейка-объект (<see cref="LevelRuler"/>, ставит <see cref="LevelRulerCreator"/>).
+    /// Пока конец не поставлен — отрезок до мыши и расстояние по горизонтали и по высоте.
+    /// Точки — на поверхностях под мышью, по сетке; в пустоте — на полу этажа. Esc — бросить начатую.
     /// </summary>
     public sealed class LiveBuilderRuler
     {
-        private static readonly Color EasyColor = new(0.35f, 0.9f, 0.4f);
-        private static readonly Color HardColor = new(1f, 0.85f, 0.2f);
-        private static readonly Color ImpossibleColor = new(1f, 0.35f, 0.3f);
+        // Концы ближе — это двойной клик в одну точку, а не линейка, м.
+        private const float MinRulerLength = 0.001f;
+
+        private static readonly Color PreviewColor = Color.white;
 
         private Vector3? start;
-        private Vector3? end;
         private Vector3? hovered;
 
 
         public bool IsActive => start != null;
 
-        public string Hint => start == null || end != null
-            ? "Click — where the jump starts"
-            : "Click — where the jump lands " + LiveBuilderHintKeys.Esc + " clear";
+        public string Hint => start == null
+            ? "Click — where the ruler starts"
+            : "Click — where the ruler ends " + LiveBuilderHintKeys.Esc + " cancel";
 
 
         // ── Мышь ─────────────────────────────────────────────────────────
@@ -34,26 +35,30 @@ namespace FeatherKit.EditorTools.LiveBuilder
         }
 
 
+        // Второй клик ставит линейку и выделяет её: в инспекторе — замер, Delete — убрать.
         public void Click(Ray worldRay)
         {
             if (!TryGetPoint(worldRay, out var point))
                 return;
 
-            if (start == null || end != null)
+            if (start is not { } from)
             {
                 start = point;
-                end = null;
                 return;
             }
 
-            end = point;
+            if (Vector3.Distance(from, point) < MinRulerLength)
+                return;
+
+            var ruler = LevelRulerCreator.CreateRuler(from, point);
+            Selection.activeGameObject = ruler.gameObject;
+            start = null;
         }
 
 
         public void Cancel()
         {
             start = null;
-            end = null;
         }
 
 
@@ -63,14 +68,14 @@ namespace FeatherKit.EditorTools.LiveBuilder
             if (start is not { } from)
                 return null;
 
-            var report = new LiveBuilderDrawingReport("Ruler", end != null ? 2 : 1, 2, end != null ? "Measured" : "To");
+            var report = new LiveBuilderDrawingReport("Ruler", 1, 2, "To");
 
-            if ((end ?? hovered) is { } to)
+            if (hovered is { } to)
                 report.WithSize("Distance", Vector3.Distance(from, to))
                     .WithSize("Horizontal", new Vector2(to.x - from.x, to.z - from.z).magnitude)
                     .WithSize("Height", to.y - from.y);
 
-            return report.WithKeys(null, "clear");
+            return report.WithKeys(null, "cancel");
         }
 
 
@@ -103,16 +108,16 @@ namespace FeatherKit.EditorTools.LiveBuilder
 
         // ── Рамка ────────────────────────────────────────────────────────
 
-        // Отрезок, катеты по горизонтали и высоте, надпись с вердиктом.
+        // Отрезок до мыши, катеты по горизонтали и высоте, надпись с расстоянием.
         public void DrawPreview()
         {
             var from = start ?? hovered;
-            var to = end ?? (start != null ? hovered : null);
+            var to = start != null ? hovered : null;
 
             if (from is not { } a)
                 return;
 
-            Handles.color = Color.white;
+            Handles.color = PreviewColor;
             Handles.DrawWireDisc(a, Vector3.up, HandleUtility.GetHandleSize(a) * 0.06f);
 
             if (to is not { } b)
@@ -120,25 +125,17 @@ namespace FeatherKit.EditorTools.LiveBuilder
 
             var horizontal = new Vector2(b.x - a.x, b.z - a.z).magnitude;
             var rise = b.y - a.y;
-            var verdict = LiveBuilderJumpCheck.Judge(horizontal, rise, out var verdictText);
-            var color = verdict switch
-            {
-                LiveBuilderJumpVerdict.Easy => EasyColor,
-                LiveBuilderJumpVerdict.Hard => HardColor,
-                LiveBuilderJumpVerdict.Impossible => ImpossibleColor,
-                _ => Color.white
-            };
 
             var corner = new Vector3(b.x, a.y, b.z);
-            Handles.color = new Color(color.r, color.g, color.b, 0.5f);
+            Handles.color = new Color(PreviewColor.r, PreviewColor.g, PreviewColor.b, 0.5f);
             Handles.DrawDottedLine(a, corner, 4f);
             Handles.DrawDottedLine(corner, b, 4f);
-            Handles.color = color;
+            Handles.color = PreviewColor;
             Handles.DrawLine(a, b, 3f);
             Handles.DrawWireDisc(b, Vector3.up, HandleUtility.GetHandleSize(b) * 0.06f);
 
-            var text = "across " + LiveBuilderSceneText.FormatMeters(horizontal) + " m, up " + (rise < 0f ? "−" : "+") +
-                       LiveBuilderSceneText.FormatMeters(rise) + " m" + (verdictText.Length > 0 ? " — " + verdictText : "");
+            var text = LiveBuilderSceneText.FormatMeters(Vector3.Distance(a, b)) + " m — across " + LiveBuilderSceneText.FormatMeters(horizontal) +
+                       " m, up " + (rise < 0f ? "−" : "+") + LiveBuilderSceneText.FormatMeters(rise) + " m";
             LiveBuilderSceneText.DrawLabel((a + b) / 2f, text);
         }
     }

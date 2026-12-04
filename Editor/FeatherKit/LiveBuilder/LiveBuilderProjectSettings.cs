@@ -6,7 +6,7 @@ namespace FeatherKit.EditorTools.LiveBuilder
 {
     /// <summary>
     /// Настройки Live Builder на проект — то, что у каждой игры своё: материал и место новых объектов, папки файлов,
-    /// типы стен набора, размер плитки материалов, разрез этажа в шейдере, готовые проёмы и таблица прыжков для линейки.
+    /// типы стен набора, размер плитки материалов, разрез этажа в шейдере, готовые проёмы.
     /// Общие на проект: лежат в ProjectSettings/FeatherKit и попадают в git; страница — <see cref="LiveBuilderProjectSettingsPage"/>.
     /// Личное (сетка, этаж, выбранный инструмент) — не здесь, а в настройках редактора у каждого человека.
     /// </summary>
@@ -68,31 +68,6 @@ namespace FeatherKit.EditorTools.LiveBuilder
             new LiveBuilderOpeningSize("Window 1.2 × 1.4", 1.2f, 1.4f, 0.9f)
         };
 
-        [Space]
-        [Header("Ruler: Jumps")]
-        [Tooltip("Линейка подсказывает, допрыгнет ли игрок: легко, на пределе, нельзя. Выключено — только расстояния.")]
-        [SerializeField] private bool isJumpCheckEnabled;
-
-        [Tooltip("Щель с разбега: насколько ниже цель и какая щель легко, а какая на пределе, м. Между строками — по прямой.")]
-        [SerializeField] private List<LiveBuilderJumpGap> jumpGaps = new()
-        {
-            new LiveBuilderJumpGap(0f, 3f, 3.8f),
-            new LiveBuilderJumpGap(1f, 3.5f, 4.5f),
-            new LiveBuilderJumpGap(4f, 4.5f, 6f)
-        };
-
-        [Tooltip("Выше этого над местом прыжка край уже не достать даже в вис, м.")]
-        [Min(0f)]
-        [SerializeField] private float maxHangReach = 3.7f;
-
-        [Tooltip("Падение до этой высоты — спокойно, выше — жёсткое приземление, м.")]
-        [Min(0f)]
-        [SerializeField] private float safeFall = 4f;
-
-        [Tooltip("Падение с этой высоты — смерть, м.")]
-        [Min(0f)]
-        [SerializeField] private float deadlyFall = 12f;
-
 
         // ── Новые объекты ────────────────────────────────────────────────
 
@@ -135,23 +110,13 @@ namespace FeatherKit.EditorTools.LiveBuilder
         }
 
 
-        // ── Разрез, проёмы, прыжки ───────────────────────────────────────
+        // ── Разрез, проёмы ───────────────────────────────────────────────
 
         public string SectionKeyword => sectionKeyword;
 
         public string SectionHeightProperty => sectionHeightProperty;
 
         public IReadOnlyList<LiveBuilderOpeningSize> OpeningPresets => openingPresets;
-
-        public bool IsJumpCheckEnabled => isJumpCheckEnabled && jumpGaps.Count > 0;
-
-        public IReadOnlyList<LiveBuilderJumpGap> JumpGaps => jumpGaps;
-
-        public float MaxHangReach => maxHangReach;
-
-        public float SafeFall => safeFall;
-
-        public float DeadlyFall => deadlyFall;
 
 
         // ── Сохранение ───────────────────────────────────────────────────

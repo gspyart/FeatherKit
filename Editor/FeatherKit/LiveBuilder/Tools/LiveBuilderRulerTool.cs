@@ -6,8 +6,8 @@ using static FeatherKit.EditorTools.LiveBuilder.LiveBuilderIconRasterizer;
 namespace FeatherKit.EditorTools.LiveBuilder
 {
     /// <summary>
-    /// «Линейка»: клик — начало, клик — конец: расстояние и допрыгнет ли игрок (<see cref="LiveBuilderRuler"/>).
-    /// Ничего не создаёт и не правит; контур выделенного при ней не виден.
+    /// «Линейка»: клик — начало, клик — конец, и в сцене встаёт линейка-объект с расстоянием (<see cref="LiveBuilderRuler"/>).
+    /// Построек не создаёт и не правит; контур выделенного при ней не виден.
     /// </summary>
     public sealed class LiveBuilderRulerTool : LiveBuilderTool
     {
@@ -20,7 +20,7 @@ namespace FeatherKit.EditorTools.LiveBuilder
 
         public override string DisplayName => "Ruler";
 
-        public override string Tooltip => "Клик — начало, клик — конец: расстояние и допрыгнет ли игрок";
+        public override string Tooltip => "Клик — начало, клик — конец: в сцене встаёт линейка с расстоянием";
 
         public override int PaletteOrder => 7;
 
@@ -58,7 +58,7 @@ namespace FeatherKit.EditorTools.LiveBuilder
 
         public override string Hint => ruler.Hint;
 
-        public override string[] KeyHints { get; } = { "Click, click — distance and whether the player makes the jump", "Points snap to corners, midpoints and edges" };
+        public override string[] KeyHints { get; } = { "Click, click — a ruler object with the distance stays in the scene", "Points snap to corners, midpoints and edges" };
 
 
         // ── Клавиша ──────────────────────────────────────────────────────
@@ -84,17 +84,6 @@ namespace FeatherKit.EditorTools.LiveBuilder
         protected override bool CanEditTarget(Component target)
         {
             return false;
-        }
-
-
-        // ── Окно ─────────────────────────────────────────────────────────
-
-        // Как читать цвета замера.
-        public override void DrawSettings()
-        {
-            using (LiveBuilderWindowControls.Card("Colors"))
-                LiveBuilderWindowControls.Note("Green — easy, yellow — at the limit or hang only, red — out of reach. " +
-                                               "Jump table — Project Settings → FeatherKit → Live Builder. Rough numbers, by eye.");
         }
 
 
@@ -125,7 +114,7 @@ namespace FeatherKit.EditorTools.LiveBuilder
         }
 
 
-        // Линия замера, расстояние и допрыгнет ли.
+        // Линия замера и расстояние.
         public override void DrawPreview()
         {
             ruler.DrawPreview();
