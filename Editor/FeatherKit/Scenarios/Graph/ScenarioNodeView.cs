@@ -150,6 +150,10 @@ namespace FeatherKit.EditorTools
         /// <summary>Поле вместо заголовка: Enter или уход фокуса — записать, Esc — отменить, пусто — снова название блока.</summary>
         public void StartRenaming()
         {
+            // Второй F2, пока поле ещё не получило фокус, — второе поле в шапке.
+            if (titleContainer.Q<TextField>(className: "scenario-node__title-field") != null)
+                return;
+
             var titleLabel = titleContainer.Q<Label>(TitleLabelName);
             var field = new TextField { value = string.IsNullOrEmpty(Node.CustomTitle) ? title : Node.CustomTitle };
             field.AddToClassList("scenario-node__title-field");
@@ -192,11 +196,13 @@ namespace FeatherKit.EditorTools
         // ── Подписи ──────────────────────────────────────────────────────
 
         // Объект графа удалили или ноду убрали из данных: холст сейчас пересоберётся.
+        // Правку поля холст уже показал — запомнить, чтобы следующий чужой undo не пересобрал его.
         private void RefreshCaptions()
         {
             if (nodeProperty.serializedObject.targetObject == null || nodeProperty.managedReferenceValue != Node)
                 return;
 
+            graphView.DataWatch.RememberDirtyCount();
             Header.Refresh();
 
             foreach (var output in Node.CollectPorts().Outputs)
@@ -208,10 +214,14 @@ namespace FeatherKit.EditorTools
     }
 
 
-    /// <summary>Какие ноды свёрнуты — до конца сессии редактора, по «владелец графа + id ноды». В данные графа не пишется.</summary>
+    /// <summary>
+    /// Какие ноды свёрнуты, по «владелец графа + id ноды». В данные графа не пишется.
+    /// Сохранённый объект помнится и после перезапуска Unity (настройки редактора), несохранённый — до конца сессии.
+    /// </summary>
     internal static class ScenarioCollapsedNodes
     {
-        private const string SessionKeyPrefix = "FeatherKit.ScenarioGraph.Collapsed.";
+        private const string KeyPrefix = "FeatherKit.ScenarioGraph.Collapsed.";
+        private const string SessionKeyMark = "session-";
         private const char Separator = ';';
 
         private static readonly Dictionary<EntityId, string> KeysByEntityId = new Dictionary<EntityId, string>();
@@ -251,25 +261,50 @@ namespace FeatherKit.EditorTools
             else
                 nodeIds.Remove(nodeId.ToString());
 
-            SessionState.SetString(KeyOf(owner), string.Join(Separator.ToString(), nodeIds));
+            Write(KeyOf(owner), string.Join(Separator.ToString(), nodeIds));
         }
 
         private static HashSet<string> Read(Object owner)
         {
-            return new HashSet<string>(SessionState.GetString(KeyOf(owner), "").Split(new[] { Separator }, System.StringSplitOptions.RemoveEmptyEntries));
+            var key = KeyOf(owner);
+            var text = IsSessionKey(key) ? SessionState.GetString(key, "") : EditorPrefs.GetString(key, "");
+
+            return new HashSet<string>(text.Split(new[] { Separator }, System.StringSplitOptions.RemoveEmptyEntries));
         }
 
-        // GlobalObjectId переживает перезагрузку домена и сцены; у несохраняемого объекта его нет — тогда свой id сессии.
+        // Пустой список — ключ долой: настройки редактора общие на все проекты, мусор в них копится годами.
+        private static void Write(string key, string text)
+        {
+            if (IsSessionKey(key))
+                SessionState.SetString(key, text);
+            else if (text.Length == 0)
+                EditorPrefs.DeleteKey(key);
+            else
+                EditorPrefs.SetString(key, text);
+        }
+
+        // Id сессии после перезапуска достанется другому объекту — такой ключ живёт только до конца сессии.
+        private static bool IsSessionKey(string key)
+        {
+            return key.StartsWith(KeyPrefix + SessionKeyMark, System.StringComparison.Ordinal);
+        }
+
+        // GlobalObjectId переживает перезагрузку домена, сцены и Unity; у несохраняемого объекта его нет — тогда свой id сессии.
+        // Сессионный ключ не кешируем: сцену сохранят — у объекта появится постоянный.
         private static string KeyOf(Object owner)
         {
             var entityId = owner.GetEntityId();
 
-            if (!KeysByEntityId.TryGetValue(entityId, out var key))
-            {
-                var globalId = GlobalObjectId.GetGlobalObjectIdSlow(owner);
-                key = SessionKeyPrefix + (globalId.identifierType != 0 ? globalId.ToString() : $"session-{entityId}");
-                KeysByEntityId[entityId] = key;
-            }
+            if (KeysByEntityId.TryGetValue(entityId, out var key))
+                return key;
+
+            var globalId = GlobalObjectId.GetGlobalObjectIdSlow(owner);
+
+            if (globalId.identifierType == 0)
+                return KeyPrefix + SessionKeyMark + entityId;
+
+            key = KeyPrefix + globalId;
+            KeysByEntityId[entityId] = key;
 
             return key;
         }

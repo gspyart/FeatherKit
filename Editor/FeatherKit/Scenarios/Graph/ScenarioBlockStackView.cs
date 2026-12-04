@@ -31,7 +31,8 @@ namespace FeatherKit.EditorTools
 
             Add(CreateHeader(title, modeProperty));
 
-            blocksContainer = new IMGUIContainer(DrawBlocks);
+            // Стопка — самое дорогое на холсте: за краем экрана её не рисуем с самого создания.
+            blocksContainer = new IMGUIContainer(DrawBlocks) { cullingEnabled = true };
             Add(blocksContainer);
         }
 

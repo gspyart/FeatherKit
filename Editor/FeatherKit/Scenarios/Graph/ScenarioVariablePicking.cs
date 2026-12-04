@@ -142,7 +142,6 @@ namespace FeatherKit.EditorTools
                 return null;
 
             serializedObject.ApplyModifiedProperties();
-            Undo.RecordObject(owner, NewVariableUndoName);
 
             var variable = new ScenarioVariableDefinition(ScenarioGraphEditing.UniqueVariableName(graph, variableName), kind);
 
@@ -151,12 +150,8 @@ namespace FeatherKit.EditorTools
 
             variable.IsExposed = !isFilledByGraph && owner is ScenarioGraphAsset && objectType != null && ScenarioBindingsEditing.IsSceneType(objectType);
             fillValue?.Invoke(variable.InitialValue);
-            graph.AddVariable(variable);
 
-            if (PrefabUtility.IsPartOfPrefabInstance(owner))
-                PrefabUtility.RecordPrefabInstancePropertyModifications(owner);
-
-            EditorUtility.SetDirty(owner);
+            ScenarioGraphEditing.RecordOn(owner, NewVariableUndoName, () => graph.AddVariable(variable));
             serializedObject.Update();
 
             return variable;

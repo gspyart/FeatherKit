@@ -100,6 +100,10 @@ namespace FeatherKit.EditorTools
             Undo.RecordObject(scenario, EmbedUndoName);
             EditorUtility.CopySerializedManagedFieldsOnly(scenario.GraphAsset, scenario);
 
+            // Граф скопирован в обход SerializedObject: без этого экземпляр префаба при перезагрузке вернул бы граф префаба.
+            if (PrefabUtility.IsPartOfPrefabInstance(scenario))
+                PrefabUtility.RecordPrefabInstancePropertyModifications(scenario);
+
             var serializedScenario = new SerializedObject(scenario);
             var variables = serializedScenario.FindProperty($"{ScenarioGraphHost.GraphPropertyPath}.variables");
 

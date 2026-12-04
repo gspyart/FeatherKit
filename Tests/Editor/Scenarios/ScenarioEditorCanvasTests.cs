@@ -79,66 +79,11 @@ namespace FeatherKit.Tests.Scenarios
         [Test]
         public void Zoom_SameLimitsForWheelAndFrameAll()
         {
-            Assert.That(graphView.minScale, Is.EqualTo(ScenarioCanvasNavigator.MinScale));
-            Assert.That(graphView.maxScale, Is.EqualTo(ScenarioCanvasNavigator.MaxScale));
+            Assert.That(graphView.minScale, Is.EqualTo(ScenarioCanvasFraming.MinScale));
+            Assert.That(graphView.maxScale, Is.EqualTo(ScenarioCanvasFraming.MaxScale));
 
-            graphView.Navigator.ZoomAround(Vector2.zero, 0.001f);
-            Assert.That(graphView.viewTransform.scale.x, Is.EqualTo(ScenarioCanvasNavigator.MinScale).Within(0.0001f));
-        }
-
-
-        // ── Скрытие стопок блоков ────────────────────────────────────────
-
-        [Test]
-        public void BlockStacks_FewStayShownWhilePanning()
-        {
-            graphView.DetailCulling.Refresh();
-            Pan();
-
-            Assert.That(BlockStackContainers(), Is.Not.Empty);
-            Assert.That(BlockStackContainers().All(container => container.visible), Is.True);
-        }
-
-        [Test]
-        public void BlockStacks_ManyHideWhilePanningAndReturnWhenCanvasSettles()
-        {
-            for (var index = 0; index <= ScenarioCanvasDetailCulling.StacksShownWhilePanning; index++)
-                graphFile.Graph.AddNode(new ScenarioStepsNode { CustomTitle = $"Extra {index}" }, new Vector2(600f, index * 100f));
-
-            graphView.Rebuild();
-            graphView.DetailCulling.Refresh();
-            Assert.That(BlockStackContainers().Count, Is.GreaterThan(ScenarioCanvasDetailCulling.StacksShownWhilePanning));
-
-            Pan();
-            Assert.That(BlockStackContainers().Any(container => container.visible), Is.False, "Hidden while the canvas moves");
-
-            graphView.DetailCulling.ShowAfterMotion();
-            Assert.That(BlockStackContainers().All(container => container.visible), Is.True, "Back when the canvas settles");
-        }
-
-        [Test]
-        public void BlockStacks_HideWhileZoomingAndReturnWhenZoomSettles()
-        {
-            graphView.UpdateViewTransform(graphView.viewTransform.position, new Vector3(0.5f, 0.5f, 1f));
-            Assert.That(BlockStackContainers().Any(container => container.visible), Is.False, "Hidden while zooming");
-
-            graphView.DetailCulling.ShowAfterMotion();
-            Assert.That(BlockStackContainers().All(container => container.visible), Is.True, "Readable at 50 %");
-
-            graphView.UpdateViewTransform(graphView.viewTransform.position, new Vector3(0.2f, 0.2f, 1f));
-            graphView.DetailCulling.ShowAfterMotion();
-            Assert.That(BlockStackContainers().Any(container => container.visible), Is.False, "Too small to read at 20 %");
-        }
-
-        private void Pan()
-        {
-            var view = graphView.viewTransform;
-            graphView.UpdateViewTransform(view.position + new Vector3(40f, 25f, 0f), view.scale);
-        }
-
-        private System.Collections.Generic.List<IMGUIContainer> BlockStackContainers()
-        {
-            return graphView.contentViewContainer.Query<IMGUIContainer>().ToList();
+            graphView.Framing.ZoomAround(Vector2.zero, 0.001f);
+            Assert.That(graphView.viewTransform.scale.x, Is.EqualTo(ScenarioCanvasFraming.MinScale).Within(0.0001f));
         }
 
 

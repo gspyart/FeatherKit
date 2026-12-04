@@ -152,14 +152,14 @@ namespace FeatherKit.EditorTools
             if (isFoundAgain || currentOwner != shownOwner)
                 ShowHost(ScenarioGraphHost.For(openedObject), framesGraph: !isFoundAgain);
             else
-                graphView.RebuildIfDataChanged();
+                graphView.DataWatch.RebuildIfDataChanged();
 
             toolbar.Refresh();
         }
 
         private void HandleUndoRedo()
         {
-            graphView?.Rebuild();
+            graphView?.DataWatch.RebuildIfUndoTouchedGraph();
         }
 
 

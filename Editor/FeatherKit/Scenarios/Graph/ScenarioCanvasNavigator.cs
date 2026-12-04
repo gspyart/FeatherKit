@@ -1,7 +1,4 @@
-using System.Collections.Generic;
-using System.Linq;
 using UnityEditor;
-using UnityEditor.Experimental.GraphView;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -10,21 +7,17 @@ namespace FeatherKit.EditorTools
     /// <summary>
     /// Движение по холсту графа как в Figma и Miro — для тачпада Mac и для мыши.
     /// - прокрутка двумя пальцами или колесо — сдвиг холста, Shift + колесо — по горизонтали
-    /// - щипок, Cmd + прокрутка, Ctrl + прокрутка — зум к курсору; пределы зума одни и для «Frame All»
-    /// - тянуть с зажатым Пробелом, Alt или средней кнопкой — сдвиг; короткий Пробел — поиск нод
-    /// - F — показать выделенное (нет выделения — всё), A — всё; Esc уводит фокус из поля на холст
-    /// - пока набирают текст в поле, клавиши и команда Delete холста молчат
+    /// - щипок, Cmd/Ctrl + прокрутка, Cmd/Ctrl + «+», «−», «0» — зум; тянуть с Пробелом, Alt или средней кнопкой — сдвиг
+    /// - короткий Пробел — поиск нод; F — показать выделенное, A — всё; Esc уводит фокус из поля на холст
+    /// - пока набирают текст в поле, клавиши и команда Delete холста молчат; сам сдвиг и кадр — ScenarioCanvasFraming
     /// </summary>
     internal class ScenarioCanvasNavigator : Manipulator
     {
-        public const float MinScale = 0.15f;
-        public const float MaxScale = 2f;
-
         private const float PanPixelsPerWheelUnit = 12f;
         private const float ScrollPixelsPerWheelUnit = 18f;
         private const float ZoomPerWheelUnit = 0.04f;
-        private const float FramePadding = 40f;
         private const int MagnifyGestureEventType = 1000; // EditorGUIUtility.magnifyGestureEventType, он internal
+        private const float KeyZoomFactor = 1.25f;
         private const string DeleteCommand = "Delete";
         private const string SoftDeleteCommand = "SoftDelete";
 
@@ -50,11 +43,16 @@ namespace FeatherKit.EditorTools
         }
 
 
+        /// <summary>Как подписывать Cmd/Ctrl в подсказках: на Mac — «⌘», на Windows — «Ctrl+».</summary>
+        public static string ActionKeyName => Application.platform == RuntimePlatform.OSXEditor ? "⌘" : "Ctrl+";
+
         /// <summary>Последнее место мыши в координатах элемента холста (не его содержимого) — для поиска и заметки по клавише.</summary>
         public Vector2 LastMousePosition { get; private set; }
 
         /// <summary>Сдвиг «панель → экран» по самой Unity: у окна есть вкладка, и считать его по position окна ошибочно.</summary>
         public Vector2? PanelToScreenOffset { get; private set; }
+
+        private ScenarioCanvasFraming Framing => graphView.Framing;
 
 
         // ── Набор текста ─────────────────────────────────────────────────
@@ -102,7 +100,7 @@ namespace FeatherKit.EditorTools
         // SetupZoom сам вешает ContentZoomer, а тот зумит обычным колесом — колесо перехватываем раньше него.
         protected override void RegisterCallbacksOnTarget()
         {
-            graphView.SetupZoom(MinScale, MaxScale);
+            graphView.SetupZoom(ScenarioCanvasFraming.MinScale, ScenarioCanvasFraming.MaxScale);
             target.Add(gestureListener);
             target.RegisterCallback<WheelEvent>(HandleWheel, TrickleDown.TrickleDown);
             target.RegisterCallback<KeyDownEvent>(HandleKeyDown, TrickleDown.TrickleDown);
@@ -154,11 +152,11 @@ namespace FeatherKit.EditorTools
             if (!isZoom && scrollView != null && target.Contains(scrollView))
                 scrollView.scrollOffset += delta * ScrollPixelsPerWheelUnit;
             else if (isZoom)
-                ZoomAround(target.WorldToLocal(wheelEvent.mousePosition), Mathf.Exp(-delta.y * ZoomPerWheelUnit));
+                Framing.ZoomAround(target.WorldToLocal(wheelEvent.mousePosition), Mathf.Exp(-delta.y * ZoomPerWheelUnit));
             else if (wheelEvent.shiftKey && Mathf.Approximately(delta.x, 0f))
-                PanBy(new Vector2(-delta.y, 0f) * PanPixelsPerWheelUnit);
+                Framing.PanBy(new Vector2(-delta.y, 0f) * PanPixelsPerWheelUnit);
             else
-                PanBy(-delta * PanPixelsPerWheelUnit);
+                Framing.PanBy(-delta * PanPixelsPerWheelUnit);
 
             wheelEvent.StopImmediatePropagation();
         }
@@ -177,7 +175,7 @@ namespace FeatherKit.EditorTools
             if ((int)gesture.type != MagnifyGestureEventType)
                 return;
 
-            ZoomAround(gestureListener.ChangeCoordinatesTo(target, gesture.mousePosition), 1f + gesture.delta.x);
+            Framing.ZoomAround(gestureListener.ChangeCoordinatesTo(target, gesture.mousePosition), 1f + gesture.delta.x);
             gesture.Use();
         }
 
@@ -206,11 +204,23 @@ namespace FeatherKit.EditorTools
                     break;
 
                 case KeyCode.F when !HasModifiers(keyEvent):
-                    FrameSelectedOrAll();
+                    Framing.FrameSelectedOrAll();
                     break;
 
                 case KeyCode.A when !HasModifiers(keyEvent):
-                    FrameWholeGraph();
+                    Framing.FrameWholeGraph();
+                    break;
+
+                case KeyCode.Equals or KeyCode.Plus or KeyCode.KeypadPlus when IsActionKeyOnly(keyEvent):
+                    Framing.ZoomAroundCenter(KeyZoomFactor);
+                    break;
+
+                case KeyCode.Minus or KeyCode.KeypadMinus when IsActionKeyOnly(keyEvent):
+                    Framing.ZoomAroundCenter(1f / KeyZoomFactor);
+                    break;
+
+                case KeyCode.Alpha0 or KeyCode.Keypad0 when IsActionKeyOnly(keyEvent):
+                    Framing.ZoomToActualSize();
                     break;
 
                 default:
@@ -240,6 +250,12 @@ namespace FeatherKit.EditorTools
             return keyEvent.actionKey || keyEvent.ctrlKey || keyEvent.commandKey || keyEvent.altKey || keyEvent.shiftKey;
         }
 
+        /// <summary>Cmd на Mac, Ctrl на Windows. Shift разрешён: «+» на основной клавиатуре — это Shift + «=».</summary>
+        public static bool IsActionKeyOnly(KeyDownEvent keyEvent)
+        {
+            return keyEvent.actionKey && !keyEvent.altKey;
+        }
+
 
         // ── Перетаскивание холста ────────────────────────────────────────
 
@@ -266,7 +282,7 @@ namespace FeatherKit.EditorTools
             if (!isPanning)
                 return;
 
-            PanBy(mouseEvent.mousePosition - lastPanMousePosition);
+            Framing.PanBy(mouseEvent.mousePosition - lastPanMousePosition);
             lastPanMousePosition = mouseEvent.mousePosition;
 
             mouseEvent.StopImmediatePropagation();
@@ -281,77 +297,6 @@ namespace FeatherKit.EditorTools
             target.ReleaseMouse();
 
             mouseEvent.StopImmediatePropagation();
-        }
-
-
-        // ── Вид ──────────────────────────────────────────────────────────
-
-        /// <summary>Показать весь граф. Свой расчёт: стандартный FrameAll не отдаляет дальше 0.25 — большой граф не влезал.</summary>
-        public void FrameWholeGraph()
-        {
-            Frame(graphView.graphElements.Where(element => element is Node || element is ScenarioNoteView));
-        }
-
-        public void FrameSelectedOrAll()
-        {
-            var selected = graphView.selection.OfType<GraphElement>().Where(element => element is not Edge).ToList();
-
-            if (selected.Count > 0)
-                Frame(selected);
-            else
-                FrameWholeGraph();
-        }
-
-        // Ближе 100 % не приближаем: маленький граф на весь экран читается хуже.
-        private void Frame(IEnumerable<GraphElement> elements)
-        {
-            var view = graphView.layout;
-            Rect? bounds = null;
-
-            foreach (var element in elements)
-            {
-                var area = element.ChangeCoordinatesTo(graphView.contentViewContainer, new Rect(Vector2.zero, element.layout.size));
-
-                if (area.width > 0f && !float.IsNaN(area.x))
-                    bounds = bounds.HasValue ? Union(bounds.Value, area) : area;
-            }
-
-            if (!bounds.HasValue || view.width <= 0f || view.height <= 0f)
-                return;
-
-            var fitScale = Mathf.Min((view.width - 2f * FramePadding) / bounds.Value.width, (view.height - 2f * FramePadding) / bounds.Value.height);
-            var scale = Mathf.Clamp(fitScale, MinScale, 1f);
-            var position = view.size * 0.5f - bounds.Value.center * scale;
-
-            graphView.UpdateViewTransform(position, new Vector3(scale, scale, 1f));
-        }
-
-        private static Rect Union(Rect first, Rect second)
-        {
-            return Rect.MinMaxRect(Mathf.Min(first.xMin, second.xMin), Mathf.Min(first.yMin, second.yMin),
-                Mathf.Max(first.xMax, second.xMax), Mathf.Max(first.yMax, second.yMax));
-        }
-
-        private void PanBy(Vector2 screenOffset)
-        {
-            var transform = graphView.viewTransform;
-            graphView.UpdateViewTransform(transform.position + (Vector3)screenOffset, transform.scale);
-        }
-
-        /// <summary>Зум с точкой холста (в координатах холста), которая остаётся на месте.</summary>
-        public void ZoomAround(Vector2 localPoint, float factor)
-        {
-            var transform = graphView.viewTransform;
-            var oldScale = transform.scale.x;
-            var newScale = Mathf.Clamp(oldScale * factor, MinScale, MaxScale);
-
-            if (Mathf.Approximately(newScale, oldScale))
-                return;
-
-            var position = (Vector2)transform.position;
-            var newPosition = localPoint - (localPoint - position) * (newScale / oldScale);
-
-            graphView.UpdateViewTransform(newPosition, new Vector3(newScale, newScale, 1f));
         }
     }
 }

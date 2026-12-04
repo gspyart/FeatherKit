@@ -38,6 +38,9 @@ namespace FeatherKit.EditorTools
         private readonly VisualElement sharedFileBar;
         private readonly Label sharedFileText;
         private ScenarioGraphHost shownHost;
+        private ScenarioGraphHost countedHost;
+        private int userCount;
+        private bool isUserCountStale = true;
 
 
         public ScenarioGraphToolbar(ScenarioGraphWindow window, ScenarioGraphView graphView)
@@ -46,6 +49,16 @@ namespace FeatherKit.EditorTools
             this.graphView = graphView;
 
             Root = new VisualElement();
+            Root.RegisterCallback<AttachToPanelEvent>(_ =>
+            {
+                ObjectChangeEvents.changesPublished += MarkUserCountStale;
+                EditorApplication.hierarchyChanged += MarkUserCountStale;
+            });
+            Root.RegisterCallback<DetachFromPanelEvent>(_ =>
+            {
+                ObjectChangeEvents.changesPublished -= MarkUserCountStale;
+                EditorApplication.hierarchyChanged -= MarkUserCountStale;
+            });
 
             var toolbar = new Toolbar();
             toolbar.AddToClassList("scenario-toolbar");
@@ -71,7 +84,7 @@ namespace FeatherKit.EditorTools
             lockToggle.RegisterValueChangedCallback(change => SetLocked(change.newValue));
             toolbar.Add(lockToggle);
 
-            toolbar.Add(IconButton(ScenarioIcons.Frame, "Frame All", "Show the whole graph (A)", graphView.Navigator.FrameWholeGraph));
+            toolbar.Add(IconButton(ScenarioIcons.Frame, "Frame All", "Show the whole graph (A)", graphView.Framing.FrameWholeGraph));
 
             var miniMapToggle = new ToolbarToggle { value = graphView.MiniMap.IsShown, tooltip = "Mini map of the whole graph" };
             var miniMapIcon = new Image { image = ScenarioIcons.MiniMap };
@@ -124,7 +137,11 @@ namespace FeatherKit.EditorTools
 
             dirtyMark.style.display = isDirty ? DisplayStyle.Flex : DisplayStyle.None;
             crumbsLock.style.display = window.IsLocked ? DisplayStyle.Flex : DisplayStyle.None;
-            window.titleContent = new GUIContent(isDirty ? WindowTitle + DirtyMark : WindowTitle, ScenarioIcons.Flow);
+            // Новая подпись перерисовывает вкладку — только когда она правда сменилась, а не каждые полсекунды.
+            var title = isDirty ? WindowTitle + DirtyMark : WindowTitle;
+
+            if (window.titleContent.text != title || window.titleContent.image != ScenarioIcons.Flow)
+                window.titleContent = new GUIContent(title, ScenarioIcons.Flow);
 
             saveButton.SetEnabled(isDirty);
             fileCommands.Refresh(host);
@@ -136,12 +153,34 @@ namespace FeatherKit.EditorTools
             RefreshDebugTargetMenu(host);
         }
 
+        // Поиск по всем загруженным объектам — только после изменений в сценах и префабах, а не каждые полсекунды.
         private void RefreshSharedFileBar(ScenarioGraphHost host)
         {
-            var userCount = host is { IsAlive: true, IsGraphFile: true } ? CountUsers((ScenarioGraphAsset)host.Owner) : 0;
+            if (host != countedHost)
+            {
+                countedHost = host;
+                isUserCountStale = true;
+            }
+
+            if (isUserCountStale)
+            {
+                userCount = host is { IsAlive: true, IsGraphFile: true } ? CountUsers((ScenarioGraphAsset)host.Owner) : 0;
+                isUserCountStale = false;
+            }
 
             sharedFileText.text = $"This graph file is used by {userCount} objects in open scenes and prefabs — changes affect all of them";
             sharedFileBar.style.display = userCount > 1 ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
+        // Сцену открыли или закрыли, объект добавили, удалили или поменяли ему граф-файл.
+        private void MarkUserCountStale(ref ObjectChangeEventStream _)
+        {
+            MarkUserCountStale();
+        }
+
+        private void MarkUserCountStale()
+        {
+            isUserCountStale = true;
         }
 
         // Только загруженное: открытые сцены и префабы. Весь проект — по кнопке «Find All».

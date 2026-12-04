@@ -40,10 +40,11 @@ namespace FeatherKit.EditorTools
             get => target;
             set
             {
-                if (target == value)
+                // Сравнение без Unity-«равно null»: цель, уничтоженную в игре, всё равно надо отписать.
+                if (ReferenceEquals(target, value))
                     return;
 
-                if (target != null)
+                if (target is not null)
                     target.WireFired -= FlashWire;
 
                 target = value;

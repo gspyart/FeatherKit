@@ -143,7 +143,7 @@ namespace FeatherKit.EditorTools
 
             ScenarioGraphConverter.Convert(host.Scenario);
             graphView.Rebuild();
-            graphView.Navigator.FrameWholeGraph();
+            graphView.Framing.FrameWholeGraph();
         }
 
         private void UpgradeFields()

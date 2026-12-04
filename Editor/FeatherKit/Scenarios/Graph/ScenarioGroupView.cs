@@ -90,7 +90,17 @@ namespace FeatherKit.EditorTools
 
             var nodeIds = containedElements.OfType<ScenarioNodeView>().Select(nodeView => nodeView.NodeId).ToList();
             graphView.Editing.Groups.SetNodes(GroupId, nodeIds);
-            graphView.RememberShownData();
+            graphView.DataWatch.RememberShownData();
+
+            if (graphView.Editing.Groups.Find(GroupId) == null)
+                graphView.schedule.Execute(RemoveEmptiedFromCanvas);
+        }
+
+        // Из данных опустевшая рамка уже ушла. Не пересборка: человек, возможно, ещё тащит вынутую ноду.
+        private void RemoveEmptiedFromCanvas()
+        {
+            if (parent != null)
+                graphView.RemoveElement(this);
         }
 
         protected override void OnGroupRenamed(string oldName, string newName)

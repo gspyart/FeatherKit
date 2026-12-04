@@ -57,18 +57,26 @@ namespace FeatherKit.EditorTools
         }
 
 
-        /// <summary>Состав рамки целиком — так его сообщает холст после перетаскивания нод внутрь и наружу.</summary>
+        /// <summary>
+        /// Состав рамки целиком — так его сообщает холст после перетаскивания нод внутрь и наружу.
+        /// Ноды пропавших классов холст не сообщает — их место в рамке не трогаем.
+        /// </summary>
         public void SetNodes(string groupId, IEnumerable<int> nodeIds)
         {
             var group = Find(groupId);
-            var wanted = new HashSet<int>(nodeIds.Where(nodeId => Graph.FindNode(nodeId) != null));
 
-            if (group == null || wanted.SetEquals(group.NodeIds))
+            if (group == null)
+                return;
+
+            var wanted = new HashSet<int>(nodeIds.Where(nodeId => Graph.FindNode(nodeId) != null));
+            var readableNodeIds = group.NodeIds.Where(nodeId => Graph.FindNode(nodeId) != null).ToList();
+
+            if (wanted.SetEquals(readableNodeIds))
                 return;
 
             editing.Record("Change Group", () =>
             {
-                foreach (var nodeId in group.NodeIds.Where(nodeId => !wanted.Contains(nodeId)).ToList())
+                foreach (var nodeId in readableNodeIds.Where(nodeId => !wanted.Contains(nodeId)))
                     group.RemoveNode(nodeId);
 
                 foreach (var nodeId in wanted)

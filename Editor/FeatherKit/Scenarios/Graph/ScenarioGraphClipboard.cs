@@ -50,7 +50,7 @@ namespace FeatherKit.EditorTools
             WarnAboutMissingNodes(selected.OfType<ScenarioMissingNodeView>().ToList());
             var groupIds = selected.OfType<ScenarioGroupView>().Select(groupView => groupView.GroupId).ToList();
             var nodeIds = selected.OfType<ScenarioNodeView>().Select(nodeView => nodeView.NodeId)
-                .Concat(groupIds.SelectMany(groupId => host.Graph.Groups.First(group => group.Id == groupId).NodeIds))
+                .Concat(groupIds.SelectMany(groupId => host.Graph.Groups.FirstOrDefault(group => group?.Id == groupId)?.NodeIds ?? new List<int>()))
                 .Distinct();
             var noteIds = selected.OfType<ScenarioNoteView>().Select(noteView => noteView.NoteId);
 
@@ -122,17 +122,14 @@ namespace FeatherKit.EditorTools
             var mousePosition = graphView.contentViewContainer.WorldToLocal(graphView.LocalToWorld(graphView.Navigator.LastMousePosition));
             var shift = operationName == DuplicateOperation ? DuplicateShift : mousePosition - origin;
 
-            var pasted = new List<int>();
             var cleared = new List<string>();
-            graphView.ApplyEdit(editing => pasted = Paste(editing, content, shift, cleared));
+            // Выделить вставленное — до пересборки, которую делает сама правка.
+            graphView.ApplyEdit(editing => graphView.SelectAfterRebuild(Paste(editing, content, shift, cleared)));
             Object.DestroyImmediate(content);
 
             if (cleared.Count > 0)
                 graphView.Window?.ShowNotification(new GUIContent($"Scene objects this graph can't keep were cleared: {string.Join(", ", cleared.Take(5))}"),
                     NotificationSeconds);
-
-            graphView.SelectAfterRebuild(pasted);
-            graphView.Rebuild();
         }
 
         /// <summary>

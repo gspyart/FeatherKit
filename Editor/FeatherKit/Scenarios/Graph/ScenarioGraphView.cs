@@ -12,13 +12,12 @@ namespace FeatherKit.EditorTools
     /// <summary>
     /// Холст графа сценария: ноды, провода, заметки, рамки и панель переменных поверх, на еле заметной сетке.
     /// - любая правка — через ScenarioGraphEditing; после неё, после undo и после правки в обход холста — пересборка из данных
-    /// - части: движение, создание, правки мышью, буфер обмена, строка состояния, миникарта, пропуск стопок, подсветка в игре —
-    ///   каждая своим классом ScenarioCanvas… / ScenarioNodeCreation / ScenarioGraphClipboard / ScenarioRunHighlighter
+    /// - части: ввод, кадр, команды, слежка за данными, создание, правки мышью, буфер обмена, строка состояния, миникарта,
+    ///   пропуск полей, подсветка в игре — каждая своим классом ScenarioCanvas… / ScenarioNodeCreation / ScenarioGraphClipboard / …
     /// - проблемы графа (ScenarioGraphValidation) — значками на нодах
     /// </summary>
     internal class ScenarioGraphView : GraphView
     {
-        private const long FrameAllDelayMilliseconds = 100;
         private const string StyleSheetPath = "Packages/com.gspy.featherkit/Editor/FeatherKit/Scenarios/Graph/ScenarioGraphView.uss";
         private const string DarkThemeClass = "scenario-graph--dark";
         private const string LightThemeClass = "scenario-graph--light";
@@ -27,7 +26,7 @@ namespace FeatherKit.EditorTools
             new Dictionary<(int, Direction, string), ScenarioPortView>();
 
         private readonly HashSet<int> nodeIdsToSelectAfterRebuild = new HashSet<int>();
-        private long shownFingerprint;
+        private ScenarioNodeView reportedNodeView;
 
 
         public ScenarioGraphView(EditorWindow window)
@@ -36,6 +35,8 @@ namespace FeatherKit.EditorTools
             style.flexGrow = 1f;
             ApplyStyle(this);
 
+            Framing = new ScenarioCanvasFraming(this);
+            DataWatch = new ScenarioCanvasDataWatch(this);
             Navigator = new ScenarioCanvasNavigator(this);
             this.AddManipulator(Navigator);
             // Свои клавиши GraphView (пробел, A, O, [ ]) срабатывают и при наборе текста в поле ноды — их ведёт навигатор.
@@ -48,6 +49,7 @@ namespace FeatherKit.EditorTools
             grid.StretchToParentSize();
 
             NodeCreation = new ScenarioNodeCreation(this, window);
+            Commands = new ScenarioCanvasCommands(this);
             Clipboard = new ScenarioGraphClipboard(this);
 
             Blackboard = new ScenarioGraphBlackboard(this);
@@ -62,8 +64,11 @@ namespace FeatherKit.EditorTools
         }
 
 
-        /// <summary>Выделена ровно одна нода — она; иначе null. Для инспектора ноды.</summary>
+        /// <summary>Выделена ровно одна нода — она; иначе null. Для инспектора ноды: только когда эта нода сменилась.</summary>
         public event Action<ScenarioNodeView> SelectedNodeChanged;
+
+        /// <summary>Выделение изменилось хоть как-то — для счётчика в строке состояния.</summary>
+        public event Action SelectionChanged;
 
         /// <summary>Холст пересобран из данных — для строки состояния и шапки окна.</summary>
         public event Action Rebuilt;
@@ -77,6 +82,12 @@ namespace FeatherKit.EditorTools
         public ScenarioGraphEditing Editing { get; private set; }
 
         public ScenarioCanvasNavigator Navigator { get; }
+
+        public ScenarioCanvasFraming Framing { get; }
+
+        public ScenarioCanvasDataWatch DataWatch { get; }
+
+        public ScenarioCanvasCommands Commands { get; }
 
         public ScenarioNodeCreation NodeCreation { get; }
 
@@ -122,7 +133,8 @@ namespace FeatherKit.EditorTools
 
         protected override bool canPaste => base.canPaste && !IsTypingText;
 
-        private bool IsTypingText => ScenarioCanvasNavigator.IsTypingText(panel?.focusController?.focusedElement);
+        /// <summary>Фокус в поле ввода холста или инспектора ноды: клавиши и команды холста тогда молчат.</summary>
+        public bool IsTypingText => ScenarioCanvasNavigator.IsTypingText(panel?.focusController?.focusedElement);
 
 
         /// <summary>Таблица стилей окна графа и класс темы редактора — холсту и всему окну.</summary>
@@ -142,6 +154,13 @@ namespace FeatherKit.EditorTools
         /// <summary>Показать граф. framesGraph: false — тот же граф показан заново, вид холста не трогаем.</summary>
         public void Show(ScenarioGraphHost host, bool framesGraph = true)
         {
+            // Выделение — по id нод, а в другом графе те же id у чужих нод.
+            if (host?.Owner != Host?.Owner)
+            {
+                nodeIdsToSelectAfterRebuild.Clear();
+                ClearSelection();
+            }
+
             Host = host;
             Editing = host != null ? new ScenarioGraphEditing(host) : null;
 
@@ -149,7 +168,7 @@ namespace FeatherKit.EditorTools
             RunHighlighter.ChooseDefaultTarget();
 
             if (framesGraph)
-                schedule.Execute(Navigator.FrameWholeGraph).ExecuteLater(FrameAllDelayMilliseconds);
+                Framing.FrameWholeGraphOnceLaidOut();
         }
 
 
@@ -161,30 +180,6 @@ namespace FeatherKit.EditorTools
 
             edit(Editing);
             Rebuild();
-        }
-
-        /// <summary>Холст сам показал правку без пересборки (сдвиг, набор текста) — проверке данных пересобирать незачем.</summary>
-        public void RememberShownData()
-        {
-            shownFingerprint = FingerprintOf(Host);
-        }
-
-        /// <summary>Граф поменяли в обход холста — откат префаба, второе окно, инспектор: пересобрать.</summary>
-        public void RebuildIfDataChanged()
-        {
-            if (FingerprintOf(Host) != shownFingerprint)
-                Rebuild();
-        }
-
-        // Привязки объекта правят и в инспекторе Scenario: его счётчик правок — в отпечаток, иначе предупреждения отстанут.
-        private static long FingerprintOf(ScenarioGraphHost host)
-        {
-            if (host is not { IsAlive: true })
-                return 0L;
-
-            var bindingsVersion = host.Bindings != null ? EditorUtility.GetDirtyCount(host.Bindings.Scenario) : 0;
-
-            return ScenarioGraphFingerprint.Of(host.Graph) * 31L + bindingsVersion;
         }
 
 
@@ -199,40 +194,31 @@ namespace FeatherKit.EditorTools
             nodeIdsToSelectAfterRebuild.Clear();
             SaveEditedNotes();
 
+            // Флаг снимается и при исключении: иначе холст навсегда принимал бы правки человека за пересборку.
             IsRebuilding = true;
-            ClearSelection();
 
-            // Панель переменных и миникарта лежат поверх холста, а не на нём: их не трогаем.
-            foreach (var element in graphElements.ToList())
+            try
             {
-                if (contentViewContainer.Contains(element))
-                    RemoveElement(element);
+                ClearSelection();
+                RemoveCanvasElements();
+                portsByKey.Clear();
+                Problems = new List<ScenarioGraphProblem>();
+
+                if (Host is { IsAlive: true } && Host.Graph != null)
+                    AddGraphElements(selectedNodeIds);
+
+                Blackboard.Rebuild();
+            }
+            finally
+            {
+                // И после ошибки: иначе проверка раз в полсекунды повторяла бы её в консоль.
+                DataWatch.RememberShownData();
+                IsRebuilding = false;
             }
 
-            portsByKey.Clear();
-            Problems = new List<ScenarioGraphProblem>();
-
-            if (Host is { IsAlive: true } && Host.Graph != null)
-            {
-                Host.SerializedGraph.Update();
-                Host.Bindings?.SerializedScenario.UpdateIfRequiredOrScript();
-                Problems = ScenarioGraphValidation.Check(Host.Graph, Host.IsGraphFile, Host.Bindings);
-                AddNoteViews();
-                AddNodeViews(selectedNodeIds);
-                AddGroupViews();
-                AddWireViews();
-
-                var collapsedNodeIds = ScenarioCollapsedNodes.CollapsedNodeIds(Host.Owner);
-
-                foreach (var nodeView in nodes.ToList().OfType<ScenarioNodeView>())
-                    nodeView.ApplyRememberedCollapse(collapsedNodeIds);
-            }
-
-            shownFingerprint = FingerprintOf(Host);
-            Blackboard.Rebuild();
-            IsRebuilding = false;
-
-            SelectedNodeChanged?.Invoke(SelectedNodeView);
+            // Ноды после пересборки — новые: инспектору показать новую, даже если id тот же.
+            reportedNodeView = SelectedNodeView;
+            SelectedNodeChanged?.Invoke(reportedNodeView);
             Rebuilt?.Invoke();
         }
 
@@ -244,6 +230,32 @@ namespace FeatherKit.EditorTools
                 noteView.SaveTypedText();
                 NodeCreation.NoteIdToEdit ??= noteView.NoteId;
             }
+        }
+
+        // Панель переменных и миникарта лежат поверх холста, а не на нём: их не трогаем.
+        private void RemoveCanvasElements()
+        {
+            foreach (var element in graphElements.ToList())
+            {
+                if (contentViewContainer.Contains(element))
+                    RemoveElement(element);
+            }
+        }
+
+        private void AddGraphElements(HashSet<int> selectedNodeIds)
+        {
+            Host.SerializedGraph.Update();
+            Host.Bindings?.SerializedScenario.UpdateIfRequiredOrScript();
+            Problems = ScenarioGraphValidation.Check(Host.Graph, Host.IsGraphFile, Host.Bindings);
+            AddNoteViews();
+            AddNodeViews(selectedNodeIds);
+            AddGroupViews();
+            AddWireViews();
+
+            var collapsedNodeIds = ScenarioCollapsedNodes.CollapsedNodeIds(Host.Owner);
+
+            foreach (var nodeView in nodes.ToList().OfType<ScenarioNodeView>())
+                nodeView.ApplyRememberedCollapse(collapsedNodeIds);
         }
 
         private void AddNoteViews()
@@ -294,9 +306,16 @@ namespace FeatherKit.EditorTools
             nodeView.Query<ScenarioPortView>().ForEach(port => portsByKey[(port.NodeId, port.direction, port.PortId)] = port);
         }
 
+        // Ноды пропавших классов — тоже в рамки: рамка только из них иначе не нарисовалась бы.
         private void AddGroupViews()
         {
-            var nodeViewsById = nodes.OfType<ScenarioNodeView>().ToDictionary(nodeView => nodeView.NodeId);
+            var nodeViewsById = new Dictionary<int, GraphElement>();
+
+            foreach (var nodeView in nodes.OfType<ScenarioNodeView>())
+                nodeViewsById[nodeView.NodeId] = nodeView;
+
+            foreach (var missingNodeView in nodes.OfType<ScenarioMissingNodeView>())
+                nodeViewsById.TryAdd(missingNodeView.NodeId, missingNodeView);
 
             foreach (var group in Host.Graph.Groups)
             {
@@ -304,7 +323,7 @@ namespace FeatherKit.EditorTools
                     continue;
 
                 // Рамка без нод на холсте встала бы в (0,0) пустой: её не рисуем.
-                var nodeViews = group.NodeIds.Where(nodeViewsById.ContainsKey).Select(nodeId => (GraphElement)nodeViewsById[nodeId]).ToList();
+                var nodeViews = group.NodeIds.Where(nodeViewsById.ContainsKey).Select(nodeId => nodeViewsById[nodeId]).ToList();
 
                 if (nodeViews.Count == 0)
                     continue;
@@ -402,10 +421,21 @@ namespace FeatherKit.EditorTools
             ReportSelection();
         }
 
+        // Выделение рамкой зовёт это на каждую ноду: инспектор пересобираем, только когда его нода правда сменилась.
         private void ReportSelection()
         {
-            if (!IsRebuilding)
-                SelectedNodeChanged?.Invoke(SelectedNodeView);
+            if (IsRebuilding)
+                return;
+
+            SelectionChanged?.Invoke();
+
+            var selectedNodeView = SelectedNodeView;
+
+            if (selectedNodeView == reportedNodeView)
+                return;
+
+            reportedNodeView = selectedNodeView;
+            SelectedNodeChanged?.Invoke(selectedNodeView);
         }
 
 
@@ -415,6 +445,7 @@ namespace FeatherKit.EditorTools
         {
             NodeCreation.Dispose();
             RunHighlighter.Dispose();
+            Commands.Dispose();
         }
     }
 }

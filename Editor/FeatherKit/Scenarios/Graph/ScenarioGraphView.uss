@@ -62,7 +62,25 @@
 .scenario-graph--dark .scenario-node #title-label { color: rgb(228, 228, 228); }
 .scenario-graph--light .scenario-node #title-label { color: rgb(24, 24, 24); }
 
+.scenario-node__summary-row {
+    flex-direction: row;
+    align-items: center;
+    overflow: hidden;
+}
+
+.scenario-node__kind {
+    font-size: 10px;
+    -unity-font-style: bold;
+    margin: 0 5px 0 0;
+    padding: 0;
+    flex-shrink: 0;
+}
+
+.scenario-graph--dark .scenario-node__kind { color: rgb(190, 190, 190); }
+.scenario-graph--light .scenario-node__kind { color: rgb(50, 50, 50); }
+
 .scenario-node__summary {
+    flex-shrink: 1;
     font-size: 10px;
     margin: 0;
     padding: 0;
@@ -381,16 +399,25 @@
 }
 
 /* Свернуть ноду и своя подпись */
-.scenario-node__collapse {
-    width: 18px;
-    height: 18px;
+/* Два класса: иначе размер шрифта перебивает стандартный стиль кнопки. */
+.scenario-node .scenario-node__collapse {
+    width: 20px;
+    height: 20px;
     margin: 0 2px 0 0;
     padding: 0;
     border-width: 0;
+    border-radius: 3px;
     background-color: rgba(0, 0, 0, 0);
+    font-size: 14px;
     -unity-font-style: bold;
+    -unity-text-align: middle-center;
     flex-shrink: 0;
 }
+
+.scenario-node .scenario-node__collapse:hover { background-color: rgba(128, 128, 128, 0.35); }
+
+/* Колонка входа — тем же фоном, что выходы: тёмная пустая колонка выглядела незаполненным полем. */
+.scenario-node #node-border #top #input { background-color: rgba(0, 0, 0, 0); }
 
 .scenario-node__title-field {
     margin: 0;
