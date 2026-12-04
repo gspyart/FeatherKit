@@ -139,14 +139,17 @@ namespace FeatherKit.EditorTools
 
         // ── Открыть граф и править ───────────────────────────────────────
 
-        public void Show(ScenarioGraphHost host)
+        /// <summary>Показать граф. framesGraph: false — тот же граф показан заново, вид холста не трогаем.</summary>
+        public void Show(ScenarioGraphHost host, bool framesGraph = true)
         {
             Host = host;
             Editing = host != null ? new ScenarioGraphEditing(host) : null;
 
             Rebuild();
             RunHighlighter.ChooseDefaultTarget();
-            schedule.Execute(Navigator.FrameWholeGraph).ExecuteLater(FrameAllDelayMilliseconds);
+
+            if (framesGraph)
+                schedule.Execute(Navigator.FrameWholeGraph).ExecuteLater(FrameAllDelayMilliseconds);
         }
 
 

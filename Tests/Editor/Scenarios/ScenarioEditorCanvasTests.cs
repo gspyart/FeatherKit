@@ -9,7 +9,8 @@ using UnityEngine.UIElements;
 namespace FeatherKit.Tests.Scenarios
 {
     /// <summary>
-    /// Холст графа без окна на экране: догоняет данные, зум в общих пределах, заметки, иконки, привязки, пропавшие ноды.
+    /// Холст графа без окна на экране: догоняет данные, зум в общих пределах, скрытие стопок, заметки, поля взгляда, иконки,
+    /// привязки, пропавшие ноды.
     /// Вёрстку не проверяет — только логику.
     /// </summary>
     public class ScenarioEditorCanvasTests
@@ -86,7 +87,125 @@ namespace FeatherKit.Tests.Scenarios
         }
 
 
+        // ── Скрытие стопок блоков ────────────────────────────────────────
+
+        [Test]
+        public void BlockStacks_FewStayShownWhilePanning()
+        {
+            graphView.DetailCulling.Refresh();
+            Pan();
+
+            Assert.That(BlockStackContainers(), Is.Not.Empty);
+            Assert.That(BlockStackContainers().All(container => container.visible), Is.True);
+        }
+
+        [Test]
+        public void BlockStacks_ManyHideWhilePanningAndReturnWhenCanvasSettles()
+        {
+            for (var index = 0; index <= ScenarioCanvasDetailCulling.StacksShownWhilePanning; index++)
+                graphFile.Graph.AddNode(new ScenarioStepsNode { CustomTitle = $"Extra {index}" }, new Vector2(600f, index * 100f));
+
+            graphView.Rebuild();
+            graphView.DetailCulling.Refresh();
+            Assert.That(BlockStackContainers().Count, Is.GreaterThan(ScenarioCanvasDetailCulling.StacksShownWhilePanning));
+
+            Pan();
+            Assert.That(BlockStackContainers().Any(container => container.visible), Is.False, "Hidden while the canvas moves");
+
+            graphView.DetailCulling.ShowAfterMotion();
+            Assert.That(BlockStackContainers().All(container => container.visible), Is.True, "Back when the canvas settles");
+        }
+
+        [Test]
+        public void BlockStacks_HideWhileZoomingAndReturnWhenZoomSettles()
+        {
+            graphView.UpdateViewTransform(graphView.viewTransform.position, new Vector3(0.5f, 0.5f, 1f));
+            Assert.That(BlockStackContainers().Any(container => container.visible), Is.False, "Hidden while zooming");
+
+            graphView.DetailCulling.ShowAfterMotion();
+            Assert.That(BlockStackContainers().All(container => container.visible), Is.True, "Readable at 50 %");
+
+            graphView.UpdateViewTransform(graphView.viewTransform.position, new Vector3(0.2f, 0.2f, 1f));
+            graphView.DetailCulling.ShowAfterMotion();
+            Assert.That(BlockStackContainers().Any(container => container.visible), Is.False, "Too small to read at 20 %");
+        }
+
+        private void Pan()
+        {
+            var view = graphView.viewTransform;
+            graphView.UpdateViewTransform(view.position + new Vector3(40f, 25f, 0f), view.scale);
+        }
+
+        private System.Collections.Generic.List<IMGUIContainer> BlockStackContainers()
+        {
+            return graphView.contentViewContainer.Query<IMGUIContainer>().ToList();
+        }
+
+
+        // ── Потерянный объект окна (ScenarioLostObjectFinder) ────────────
+
+        [Test]
+        public void LostObject_SavedGraphFileIsFoundByItsAddress()
+        {
+            AssetDatabase.CreateFolder("Assets", TempFolder.Substring("Assets/".Length));
+            var savedFile = ScriptableObject.CreateInstance<ScenarioGraphAsset>();
+            AssetDatabase.CreateAsset(savedFile, TempFolder + "/Addressed.asset");
+
+            var address = ScenarioLostObjectFinder.AddressOf(savedFile);
+
+            Assert.That(address, Is.Not.Empty);
+            Assert.That(ScenarioLostObjectFinder.FindByAddress(address), Is.SameAs(savedFile));
+        }
+
+        [Test]
+        public void LostObject_IsSearchedOnceUntilAllowedAgain()
+        {
+            AssetDatabase.CreateFolder("Assets", TempFolder.Substring("Assets/".Length));
+            var savedFile = ScriptableObject.CreateInstance<ScenarioGraphAsset>();
+            AssetDatabase.CreateAsset(savedFile, TempFolder + "/Remembered.asset");
+
+            var finder = new ScenarioLostObjectFinder();
+            finder.Remember(savedFile);
+
+            Assert.That(finder.TryFind(out var found), Is.True);
+            Assert.That(found, Is.SameAs(savedFile));
+            Assert.That(finder.TryFind(out _), Is.False, "The search is slow — no second try on its own");
+
+            finder.AllowFinding();
+            Assert.That(finder.TryFind(out _), Is.True);
+        }
+
+        [Test]
+        public void LostObject_NoAddressMeansNothingFound()
+        {
+            Assert.That(ScenarioLostObjectFinder.AddressOf(graphFile), Is.Empty, "A graph file that is not on disk has no address");
+            Assert.That(ScenarioLostObjectFinder.AddressOf(null), Is.Empty);
+            Assert.That(ScenarioLostObjectFinder.FindByAddress(""), Is.Null);
+            Assert.That(ScenarioLostObjectFinder.FindByAddress("not an address"), Is.Null);
+        }
+
+
         // ── Заметки ──────────────────────────────────────────────────────
+
+        [Test]
+        public void NotePosition_IsKeptInStyle()
+        {
+            var noteView = graphView.graphElements.OfType<ScenarioNoteView>().Single();
+            Assert.That(noteView.GetPosition(), Is.EqualTo(graphFile.Graph.Notes[0].Area));
+
+            // Ниже своей высоты и левее нуля: ручная раскладка на таком месте раздувала заметку при растяжке.
+            var area = new Rect(-50f, 700f, 120f, 60f);
+            noteView.SetPosition(area);
+
+            Assert.That(noteView.GetPosition(), Is.EqualTo(area));
+            Assert.That(ScenarioGraphView.AreaFromStyle(noteView), Is.EqualTo(area));
+
+            var isLayoutManual = typeof(VisualElement).GetProperty("isLayoutManual",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+
+            Assert.That(isLayoutManual, Is.Not.Null, "VisualElement.isLayoutManual is gone — find how ElementResizer picks its branch now");
+            Assert.That(isLayoutManual.GetValue(noteView), Is.False, "Standard resizing must take its style branch");
+        }
 
         [Test]
         public void NoteTyping_IsOneUndoStep()
@@ -110,6 +229,64 @@ namespace FeatherKit.Tests.Scenarios
         private static void SetTypedText(ScenarioNoteView noteView, string text)
         {
             noteView.Q<TextField>().SetValueWithoutNotify(text);
+        }
+
+
+        // ── Поля взгляда ─────────────────────────────────────────────────
+
+        [Test]
+        public void GazeFields_MaxAngleShownWhereverConeIsChecked()
+        {
+            foreach (var targetMode in new[] { ScenarioLookTargetMode.WorldDirection, ScenarioLookTargetMode.ObjectAxis })
+            {
+                Assert.That(IsGazeFieldShown("maxAngle", targetMode, ScenarioLookAngleMode.InCameraFrame), Is.True, $"{targetMode}");
+                Assert.That(IsGazeFieldShown("frameMarginPercent", targetMode, ScenarioLookAngleMode.InCameraFrame), Is.False, $"{targetMode}");
+                Assert.That(IsGazeFieldShown("frameCamera", targetMode, ScenarioLookAngleMode.InCameraFrame), Is.False, $"{targetMode}");
+                Assert.That(IsGazeFieldShown("maxDistance", targetMode, ScenarioLookAngleMode.Cone), Is.False, $"{targetMode}");
+                Assert.That(IsGazeFieldShown("requiresClearView", targetMode, ScenarioLookAngleMode.Cone), Is.False, $"{targetMode}");
+                Assert.That(IsGazeFieldShown("clearViewLayers", targetMode, ScenarioLookAngleMode.Cone), Is.False, $"{targetMode}");
+            }
+        }
+
+        [Test]
+        public void GazeFields_PointShowsOnlyChosenAngleMode()
+        {
+            const ScenarioLookTargetMode point = ScenarioLookTargetMode.Point;
+
+            Assert.That(IsGazeFieldShown("maxAngle", point, ScenarioLookAngleMode.Cone), Is.True);
+            Assert.That(IsGazeFieldShown("maxAngle", point, ScenarioLookAngleMode.InCameraFrame), Is.False);
+            Assert.That(IsGazeFieldShown("maxAngle", point, ScenarioLookAngleMode.HorizontalAndVertical), Is.False);
+            Assert.That(IsGazeFieldShown("maxYaw", point, ScenarioLookAngleMode.HorizontalAndVertical), Is.True);
+            Assert.That(IsGazeFieldShown("frameMarginPercent", point, ScenarioLookAngleMode.InCameraFrame), Is.True);
+            Assert.That(IsGazeFieldShown("frameCamera", point, ScenarioLookAngleMode.Cone), Is.False);
+            Assert.That(IsGazeFieldShown("maxDistance", point, ScenarioLookAngleMode.Cone), Is.True);
+            Assert.That(IsGazeFieldShown("clearViewLayers", point, ScenarioLookAngleMode.Cone), Is.True);
+            Assert.That(ScenarioGazeCheckDrawer.IsShown("clearViewLayers", point, ScenarioLookAngleMode.Cone, false), Is.False);
+        }
+
+        [Test]
+        public void GazeSummary_DirectionSaysConeAndNeverClear()
+        {
+            var gaze = new ScenarioGazeCheck
+            {
+                TargetMode = ScenarioLookTargetMode.WorldDirection,
+                AngleMode = ScenarioLookAngleMode.InCameraFrame,
+                MaxAngle = 25f,
+                RequiresClearView = true
+            };
+
+            Assert.That(gaze.Summary, Does.Contain("cone 25°"));
+            Assert.That(gaze.Summary, Does.Not.Contain("in frame"));
+            Assert.That(gaze.Summary, Does.Not.Contain("clear"));
+
+            gaze.TargetMode = ScenarioLookTargetMode.Point;
+            Assert.That(gaze.Summary, Does.Contain("in frame"));
+            Assert.That(gaze.Summary, Does.Contain("clear"));
+        }
+
+        private static bool IsGazeFieldShown(string fieldName, ScenarioLookTargetMode targetMode, ScenarioLookAngleMode angleMode)
+        {
+            return ScenarioGazeCheckDrawer.IsShown(fieldName, targetMode, angleMode, requiresClearView: true);
         }
 
 

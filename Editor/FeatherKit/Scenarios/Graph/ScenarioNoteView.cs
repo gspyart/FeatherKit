@@ -205,7 +205,24 @@ namespace FeatherKit.EditorTools
         }
 
 
-        // ── Размер ───────────────────────────────────────────────────────
+        // ── Место и размер ───────────────────────────────────────────────
+
+        // Место — стилем, а не ручной раскладкой: с ней стандартная растяжка прижимает края к нулю и не знает масштаба холста.
+        public override void SetPosition(Rect area)
+        {
+            style.position = Position.Absolute;
+            style.left = area.x;
+            style.top = area.y;
+            style.width = area.width;
+            style.height = area.height;
+        }
+
+        // Из своего же стиля, в пикселях: layout догоняет кадром позже. До первого SetPosition — нули.
+        public override Rect GetPosition()
+        {
+            return new Rect(style.left.value.value, style.top.value.value, style.width.value.value, style.height.value.value);
+        }
+
 
         // IResizable
         public void OnStartResize()

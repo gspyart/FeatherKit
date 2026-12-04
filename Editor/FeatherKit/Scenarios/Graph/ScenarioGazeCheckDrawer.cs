@@ -6,7 +6,8 @@ namespace FeatherKit.EditorTools
 {
     /// <summary>
     /// Настройки взгляда (ScenarioGazeCheck у Looks At и Looked At) — прямо в блоке, без лишней раскрывашки.
-    /// Показывает только поля выбранных режимов: у конуса — угол, у кадра камеры — запас и камеру, у Clear View — слои.
+    /// Показывает только поля, которые проверка читает при выбранных режимах: у конуса — угол, у кадра камеры — запас и камеру,
+    /// у Clear View — слои; дистанция, кадр и Clear View — только у цели-точки.
     /// </summary>
     [CustomPropertyDrawer(typeof(ScenarioGazeCheck))]
     internal class ScenarioGazeCheckDrawer : PropertyDrawer
@@ -51,17 +52,22 @@ namespace FeatherKit.EditorTools
             }
         }
 
-        private static bool IsShown(string fieldName, ScenarioLookTargetMode targetMode, ScenarioLookAngleMode angleMode, bool requiresClearView)
+        // Как читает ScenarioGazeCheck.IsLooking: направлению и оси нужен только угол, а «в кадре» у них считается конусом.
+        internal static bool IsShown(string fieldName, ScenarioLookTargetMode targetMode, ScenarioLookAngleMode angleMode, bool requiresClearView)
         {
+            var looksAtPoint = targetMode == ScenarioLookTargetMode.Point;
+            var checksCameraFrame = looksAtPoint && angleMode == ScenarioLookAngleMode.InCameraFrame;
+
             return fieldName switch
             {
                 "target" => targetMode != ScenarioLookTargetMode.WorldDirection,
                 "worldDirection" => targetMode == ScenarioLookTargetMode.WorldDirection,
                 "objectAxis" => targetMode == ScenarioLookTargetMode.ObjectAxis,
-                "maxAngle" => angleMode == ScenarioLookAngleMode.Cone,
+                "maxAngle" => angleMode == ScenarioLookAngleMode.Cone || (angleMode == ScenarioLookAngleMode.InCameraFrame && !looksAtPoint),
                 "maxYaw" or "maxPitch" => angleMode == ScenarioLookAngleMode.HorizontalAndVertical,
-                "frameMarginPercent" or "frameCamera" => angleMode == ScenarioLookAngleMode.InCameraFrame,
-                "clearViewLayers" => requiresClearView,
+                "frameMarginPercent" or "frameCamera" => checksCameraFrame,
+                "maxDistance" or "requiresClearView" => looksAtPoint,
+                "clearViewLayers" => looksAtPoint && requiresClearView,
                 _ => true
             };
         }

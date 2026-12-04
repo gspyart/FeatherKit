@@ -163,14 +163,17 @@ namespace FeatherKit.Scenarios
                     _ => $"{target.Summary} {objectAxis.ToString().ToLowerInvariant()}"
                 };
 
+                // Как в IsLooking: «в кадре» и Clear View проверяются только у цели-точки, у направления — конус.
+                var looksAtPoint = targetMode == ScenarioLookTargetMode.Point;
+
                 var angleText = angleMode switch
                 {
-                    ScenarioLookAngleMode.Cone => $"cone {maxAngle:0.#}°",
                     ScenarioLookAngleMode.HorizontalAndVertical => $"±{maxYaw:0.#}° × ±{maxPitch:0.#}°",
-                    _ => "in frame"
+                    ScenarioLookAngleMode.InCameraFrame when looksAtPoint => "in frame",
+                    _ => $"cone {maxAngle:0.#}°"
                 };
 
-                return $"{looker.Summary} → {targetText} · {angleText}" + (requiresClearView ? " · clear" : "");
+                return $"{looker.Summary} → {targetText} · {angleText}" + (looksAtPoint && requiresClearView ? " · clear" : "");
             }
         }
 
